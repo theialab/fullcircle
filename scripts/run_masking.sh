@@ -8,8 +8,10 @@ set -euo pipefail
 SCENE="${1:?usage: bash scripts/run_masking.sh <scene_name> [data_root]}"
 DATAROOT="${2:-data}"
 
-# Conda environment with the whole pipeline (SAM 3 + SAM 2) and the trainer.
+# Conda environments created by install_env.sh: the main one (masking, SAM 2, training)
+# and a small one for the SAM 3 step, which needs a newer PyTorch.
 MASK_ENV="${MASK_ENV:-fc}"
+SAM3_ENV="${SAM3_ENV:-${MASK_ENV}-sam3}"
 SAM3_MODEL="${SAM3_MODEL:-${HOME}/models/sam3/sam3.pt}"
 
 DATAPATH="${DATAROOT}/${SCENE}"
@@ -36,6 +38,11 @@ if [ "${CONDA_DEFAULT_ENV:-}" != "${MASK_ENV}" ] && command -v conda > /dev/null
     set +u; conda activate "${MASK_ENV}"; set -u
 fi
 
+if ! conda env list | grep -q "^${SAM3_ENV} "; then
+    echo "ERROR: conda environment '${SAM3_ENV}' not found (install_env.sh creates it). Set SAM3_ENV=<name> to use another one." >&2
+    exit 1
+fi
+
 mkdir -p "${LOGS}"
 
 # Run one step, keep its output in a log file and show the end of it on failure.
@@ -59,7 +66,7 @@ step 1_perspectives "[1/8] omnidirectionals → 6 cubemap faces" \
         --output_path "${PERSPECTIVES}"
 
 step 2_sam3 "[2/8] mask perspectives (SAM 3)" \
-    python masking/mask_perspectives.py \
+    conda run --no-capture-output -n "${SAM3_ENV}" python masking/mask_perspectives.py \
         --input_path "${PERSPECTIVES}" \
         --output_path "${PERSPECTIVE_MASKS}" \
         --sam3-model "${SAM3_MODEL}"

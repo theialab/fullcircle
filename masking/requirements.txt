@@ -9,10 +9,8 @@ opencv-python<4.11
 pycolmap
 scipy
 
-# Detection & segmentation
-# SAM 3 is provided by ultralytics (mask_perspectives.py -> SAM3SemanticPredictor).
-# Requires a build that ships SAM3SemanticPredictor (>= 8.4.37).
-ultralytics>=8.4.37
+# Segmentation
+# SAM 3 (ultralytics) is installed in its own environment by install_env.sh.
 # SAM 2 is installed separately with --no-deps in install_env.sh
 # (used by thirdparty/sam-ui for tracking), but needs these runtime deps:
 huggingface_hub

@@ -17,8 +17,9 @@ Official implementation of **FullCircle**, a method for robust 3D reconstruction
 
 ## Installation
 
-A single conda environment named `fc` runs the **entire pipeline**: the full
-masking workflow (SAM 3 + SAM 2) and training/rendering.
+`install_env.sh` creates two conda environments: `fc` runs training, rendering
+and the masking workflow, and `fc-sam3` is used only by the SAM 3 step of the
+masking script (SAM 3 needs a newer PyTorch than the trainer).
 
 ### Option A: Conda (local)
 
@@ -57,7 +58,7 @@ docker run --gpus all -it \
 ```
 
 This opens a shell with the `fc` environment active; `data/` and `runs/` are shared
-with the host. The image also has COLMAP and ffmpeg. If the build cannot reach the
+with the host. The image also has the SAM 3 environment, COLMAP and ffmpeg. If the build cannot reach the
 package servers, add `--network=host` to `docker build`.
 
 ## Data

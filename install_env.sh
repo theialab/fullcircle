@@ -129,7 +129,8 @@ conda activate $CONDA_ENV
 if [ "$CUDA_VERSION" = "11.8.0" ]; then
     echo "Installing CUDA 11.8.0 ..."
     conda install -y cuda-toolkit cmake ninja -c nvidia/label/cuda-11.8.0
-    conda install -y pytorch==2.1.2 torchvision==0.16.2 torchaudio==2.1.2 pytorch-cuda=11.8 "numpy<2.0" -c pytorch -c nvidia/label/cuda-11.8.0
+    # mkl 2024.1+ breaks this PyTorch build (undefined symbol: iJIT_NotifyEvent)
+    conda install -y pytorch==2.1.2 torchvision==0.16.2 torchaudio==2.1.2 pytorch-cuda=11.8 "numpy<2.0" "mkl<2024.1" -c pytorch -c nvidia/label/cuda-11.8.0
     pip3 install --find-links https://nvidia-kaolin.s3.us-east-2.amazonaws.com/torch-2.1.2_cu118.html kaolin==0.17.0
 
 # CUDA 12.8 supports compute capability 10.0 and 12.0
@@ -199,12 +200,9 @@ pip install --no-build-isolation -r requirements.txt
 pip install -e .
 
 # ── FullCircle masking pipeline ──────────────────────────────────────────
-# Everything below lands in the SAME environment as training, so a single
-# `fc` env runs the full masking pipeline (SAM 3 + SAM 2) and the trainer.
+# Everything below lands in the SAME environment as training, except SAM 3,
+# which gets its own environment at the end of this script.
 pip install -r masking/requirements.txt
-
-# SAM 3 is provided by the `ultralytics` wheel installed above
-# (masking/requirements.txt) and is used by masking/mask_perspectives.py.
 
 # SAM 2: install without deps to avoid upgrading torch (requires >=2.3.1
 # but works fine at runtime with the torch version installed above).
@@ -218,9 +216,29 @@ pip install -e thirdparty/sam-ui
 python - <<'PYEOF'
 import torch
 assert torch.version.cuda is not None, f"torch {torch.__version__} is not a CUDA build"
-import fused_ssim, ultralytics, sam2  # noqa: F401
-from ultralytics.models.sam import SAM3SemanticPredictor  # noqa: F401
-print(f"torch {torch.__version__} (CUDA {torch.version.cuda}), ultralytics {ultralytics.__version__}")
+import fused_ssim, ncore, sam2  # noqa: F401
+print(f"torch {torch.__version__} (CUDA {torch.version.cuda})")
 PYEOF
+
+# ── SAM 3 environment ────────────────────────────────────────────────────
+# SAM 3 (ultralytics) needs torch >= 2.3, newer than the torch 2.1.2 used for
+# training, so step 2 of scripts/run_masking.sh runs in its own environment.
+SAM3_ENV="${CONDA_ENV}-sam3"
+unset PIP_CONSTRAINT
+conda deactivate
+if [ -z "$(conda env list | sed -E -n "s/^${SAM3_ENV}[[:space:]]+.*$/found/p")" ]; then
+    conda create --name ${SAM3_ENV} -y python=3.11
+fi
+conda activate ${SAM3_ENV}
+if [ "$CUDA_VERSION" = "11.8.0" ]; then
+    pip install torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cu118
+else
+    pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+fi
+# CLIP is the text encoder of SAM 3; ultralytics would otherwise install it at the first run
+pip install "ultralytics>=8.4.37" "git+https://github.com/ultralytics/CLIP.git"
+python -c "from ultralytics.models.sam import SAM3SemanticPredictor; import torch, ultralytics; print(f'SAM 3 environment: torch {torch.__version__}, ultralytics {ultralytics.__version__}')"
+conda deactivate
+conda activate $CONDA_ENV
 
 echo "Setup completed successfully!"
