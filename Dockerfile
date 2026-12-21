@@ -29,12 +29,16 @@ ENV COLMAP_USE_GPU=0
 WORKDIR /workspace
 COPY . .
 
-RUN bash install_env.sh fc WITH_GCC11
+RUN bash install_env.sh fc WITH_GCC11 \
+    && conda clean -afy && rm -rf /root/.cache/pip
+
+# LPIPS weights for the test metrics, so that training does not download them at the first run
+RUN conda run -n fc python -c "from torchmetrics.image.lpip import LearnedPerceptualImagePatchSimilarity as L; L(net_type='vgg', normalize=True)"
 
 RUN echo "conda activate fc" >> ~/.bashrc
 
 # Every command runs inside the fc environment:
-#   docker run --gpus all -it ... fullcircle                      (interactive shell)
-#   docker run --gpus all ... fullcircle python train.py ...      (one command)
+#   docker run --gpus all --ipc=host -it ... fullcircle                      (interactive shell)
+#   docker run --gpus all --ipc=host ... fullcircle python train.py ...      (one command)
 ENTRYPOINT ["conda", "run", "--no-capture-output", "-n", "fc"]
 CMD ["bash"]

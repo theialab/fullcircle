@@ -51,15 +51,17 @@ bash install_env.sh fc WITH_GCC11
 git clone --recursive https://github.com/theialab/fullcircle.git
 cd fullcircle
 docker build -t fullcircle .
-docker run --gpus all -it \
+docker run --gpus all --ipc=host -it \
   -v $(pwd)/data:/workspace/data \
   -v $(pwd)/runs:/workspace/runs \
   fullcircle
 ```
 
 This opens a shell with the `fc` environment active; `data/` and `runs/` are shared
-with the host. The image also has the SAM 3 environment, COLMAP and ffmpeg. If the build cannot reach the
-package servers, add `--network=host` to `docker build`.
+with the host; `--ipc=host` gives the data loader enough shared memory. The image
+also has the SAM 3 environment, COLMAP and ffmpeg. If the build or the container
+cannot reach the internet (name resolution errors), add `--network=host` to
+`docker build` and `docker run`.
 
 ## Data
 
