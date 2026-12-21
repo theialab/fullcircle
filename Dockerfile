@@ -4,11 +4,13 @@ ARG CUDA_VERSION=11.8.0
 ENV CUDA_VERSION=${CUDA_VERSION}
 ENV DEBIAN_FRONTEND=noninteractive
 
+# colmap and ffmpeg are only needed for your own captures (calibration, frame extraction)
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
        ca-certificates wget git curl \
        build-essential gcc-11 g++-11 \
        libgl1-mesa-dev libglib2.0-0 \
+       colmap ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
 RUN curl -fsSL -o /tmp/miniconda.sh \
@@ -21,10 +23,18 @@ RUN conda init bash
 ENV NVIDIA_VISIBLE_DEVICES=all
 ENV NVIDIA_DRIVER_CAPABILITIES=compute,utility,graphics
 ENV FORCE_CUDA=1
+# The apt build of COLMAP has no CUDA and the container has no display
+ENV COLMAP_USE_GPU=0
 
 WORKDIR /workspace
 COPY . .
 
-RUN bash install_env.sh fullcircle WITH_GCC11
+RUN bash install_env.sh fc WITH_GCC11
 
-RUN echo "conda activate fullcircle" >> ~/.bashrc
+RUN echo "conda activate fc" >> ~/.bashrc
+
+# Every command runs inside the fc environment:
+#   docker run --gpus all -it ... fullcircle                      (interactive shell)
+#   docker run --gpus all ... fullcircle python train.py ...      (one command)
+ENTRYPOINT ["conda", "run", "--no-capture-output", "-n", "fc"]
+CMD ["bash"]

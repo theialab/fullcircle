@@ -2,3 +2,6 @@ type: colmap
 downsample_factor: 1
 test_split_interval: -1
 test_frame_suffix: "_test"
+# Capturer masks. true: every training frame needs a mask (error if one is missing).
+# false: train on the unmasked images (plain 3DGRT baseline).
+use_masks: true

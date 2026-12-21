@@ -96,6 +96,7 @@ def make(name: str, config, ray_jitter):
                 ray_jitter=ray_jitter,
                 use_border_mask=config.use_border_mask,
                 border_mask_path=config.border_mask_train,
+                use_masks=config.dataset.get("use_masks", True),
             )
             val_dataset = ColmapDataset(
                 config.path,

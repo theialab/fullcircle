@@ -10,10 +10,11 @@ pycolmap
 scipy
 
 # Detection & segmentation
-ultralytics                         # YOLOv8  (mask_perspectives.py)
-segment-anything                    # SAM v1  (mask_perspectives.py)
+# SAM 3 is provided by ultralytics (mask_perspectives.py -> SAM3SemanticPredictor).
+# Requires a build that ships SAM3SemanticPredictor (>= 8.4.37).
+ultralytics>=8.4.37
 # SAM 2 is installed separately with --no-deps in install_env.sh
-# but needs these runtime deps:
+# (used by thirdparty/sam-ui for tracking), but needs these runtime deps:
 huggingface_hub
 iopath
 

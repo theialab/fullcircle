@@ -19,7 +19,7 @@
 # Exit on error
 set -e
 
-CONDA_ENV=${1:-"fullcircle"}
+CONDA_ENV=${1:-"fc"}
 
 # parse an optional second arg WITH_GCC11 to also manually use gcc-11 within the environment
 WITH_GCC11=false
@@ -63,7 +63,7 @@ if [ ! "$WITH_GCC11" = true ]; then
     # Make sure gcc is at most 11 for nvcc compatibility
     gcc_version=$(gcc -dumpversion)
     if [ "$gcc_version" -gt 11 ]; then
-        echo "Default gcc version $gcc_version is higher than 11. See note about installing gcc-11 (you may need 'sudo apt-get install gcc-11 g++-11') and rerun with ./install_env.sh 3dgrut WITH_GCC11"
+        echo "Default gcc version $gcc_version is higher than 11. See note about installing gcc-11 (you may need 'sudo apt-get install gcc-11 g++-11') and rerun with ./install_env.sh fc WITH_GCC11"
         exit 1
     fi
 fi
@@ -171,6 +171,19 @@ else
     exit 1
 fi
 
+# Keep the PyTorch build installed above for every pip step below. Without this, pip replaces it
+# with the latest torch (and numpy 2) as soon as a newer dependency asks for one, which breaks the
+# compiled CUDA extensions (fused-ssim, the tracer) without any install error.
+PIP_CONSTRAINT_FILE="$(pwd)/.pip-constraints.txt"
+python - > "$PIP_CONSTRAINT_FILE" <<'PYEOF'
+import torch, torchvision
+print(f"torch=={torch.__version__}")
+print(f"torchvision=={torchvision.__version__}")
+print("numpy<2")
+PYEOF
+export PIP_CONSTRAINT="$PIP_CONSTRAINT_FILE"
+echo "pip constraints: $(tr '\n' ' ' < "$PIP_CONSTRAINT_FILE")"
+
 # Install OpenGL headers for the playground
 # Use --override-channels to avoid conflicts with nvidia channel's cuda-toolkit spec
 conda install -c conda-forge --override-channels mesa-libgl-devel-cos7-x86_64 -y
@@ -186,13 +199,28 @@ pip install --no-build-isolation -r requirements.txt
 pip install -e .
 
 # ── FullCircle masking pipeline ──────────────────────────────────────────
+# Everything below lands in the SAME environment as training, so a single
+# `fc` env runs the full masking pipeline (SAM 3 + SAM 2) and the trainer.
 pip install -r masking/requirements.txt
 
-# SAM-2: install without deps to avoid upgrading torch (requires >=2.3.1
-# but works fine at runtime with the torch version installed above)
+# SAM 3 is provided by the `ultralytics` wheel installed above
+# (masking/requirements.txt) and is used by masking/mask_perspectives.py.
+
+# SAM 2: install without deps to avoid upgrading torch (requires >=2.3.1
+# but works fine at runtime with the torch version installed above).
+# Used by thirdparty/sam-ui for the tracking step.
 pip install --no-deps "git+https://github.com/facebookresearch/sam2.git"
 
 # sam-ui tracking tool (used by run_masking.sh step 5)
 pip install -e thirdparty/sam-ui
+
+# Final check: the environment must still have the CUDA build of PyTorch and import the extensions
+python - <<'PYEOF'
+import torch
+assert torch.version.cuda is not None, f"torch {torch.__version__} is not a CUDA build"
+import fused_ssim, ultralytics, sam2  # noqa: F401
+from ultralytics.models.sam import SAM3SemanticPredictor  # noqa: F401
+print(f"torch {torch.__version__} (CUDA {torch.version.cuda}), ultralytics {ultralytics.__version__}")
+PYEOF
 
 echo "Setup completed successfully!"

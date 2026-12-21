@@ -16,6 +16,7 @@ utils/ngc/grid_search_configs
 
 imgui.ini
 data/
+docs/
 
 thirdparty/simple-knn/build
 thirdparty/simple-knn/dist

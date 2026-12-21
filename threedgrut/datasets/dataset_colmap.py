@@ -51,6 +51,10 @@ from .utils import (
 )
 
 
+# Dilation (iterations of a 9x9 kernel) of the capturer masks used for training; written by masking/dilate.py.
+MASK_DILATION = 5
+
+
 class ColmapDataset(Dataset, BoundedMultiViewDataset, DatasetVisualization):
     def __init__(
         self,
@@ -63,6 +67,7 @@ class ColmapDataset(Dataset, BoundedMultiViewDataset, DatasetVisualization):
         ray_jitter=None,
         use_border_mask=True,
         border_mask_path="mask_train.png",
+        use_masks=True,
     ):
         self.path = path
         self.device = device
@@ -73,6 +78,9 @@ class ColmapDataset(Dataset, BoundedMultiViewDataset, DatasetVisualization):
         self.test_frame_suffix = test_frame_suffix
         self.use_border_mask = use_border_mask
         self.border_mask_path = border_mask_path
+        # Capturer masks: required for every training frame when True, ignored for training when False
+        # (plain 3DGRT baseline). Test frames always use a mask when one exists (held-out scenes).
+        self.use_masks = use_masks
         self._border_mask_flat: np.ndarray | None = None
         self._border_mask_shape: tuple[int, int] | None = None
 
@@ -171,13 +179,34 @@ class ColmapDataset(Dataset, BoundedMultiViewDataset, DatasetVisualization):
         self.image_paths = self.image_paths[indices_mask]  # numpy str array of image paths
         self.camera_centers = self.camera_centers[indices_mask]
         self.center, self.length_scale, self.scene_bbox = self.compute_spatial_extents()
-        self.mask_paths = self.mask_paths[indices_mask] 
-        
+        self.mask_paths = self.mask_paths[indices_mask]
+
         # Update the number of frames to only include the samples from the split
         self.n_frames = self.poses.shape[0]
 
+        self.check_masks()
+
         # Clear existing worker caches to force recreation with new intrinsics
         self._worker_gpu_cache.clear()
+
+    def check_masks(self):
+        """Stop when training frames have no capturer mask, instead of silently training without masks."""
+        if self.split != "train":
+            return
+        if not self.use_masks:
+            print("Capturer masks are off (dataset.use_masks=false): training on the unmasked images.")
+            return
+        missing = [p for p in self.mask_paths if not os.path.exists(p)]
+        if missing:
+            suffix = "" if self.downsample_factor == 1 else f"_{self.downsample_factor}"
+            raise FileNotFoundError(
+                f"{len(missing)} of {len(self.mask_paths)} training frames have no capturer mask, e.g. {missing[0]}\n"
+                f"Expected <scene>/masks{suffix}/masks-{MASK_DILATION}{suffix}/<camera>/<frame>_mask.png, "
+                f"or the full-resolution <scene>/masks/masks-{MASK_DILATION}/<camera>/<frame>_mask.png.\n"
+                "Download the masks with the dataset or create them with scripts/run_masking.sh. "
+                "To train without masks (plain 3DGRT baseline), add dataset.use_masks=false."
+            )
+        print(f"Capturer masks found for all {len(self.mask_paths)} training frames.")
 
     def load_intrinsics_and_extrinsics(self):
         try:
@@ -510,8 +539,16 @@ class ColmapDataset(Dataset, BoundedMultiViewDataset, DatasetVisualization):
             downsample_suffix = "" if self.downsample_factor == 1 else f"_{self.downsample_factor}"
             rel_path = os.path.relpath(image_path, os.path.join(self.path, images_folder))
             mask_stem = os.path.splitext(rel_path)[0] + "_mask.png"
-            masks_base = f"masks{downsample_suffix}"
-            self.mask_paths.append(os.path.join(self.path, masks_base, f"masks-5{downsample_suffix}", mask_stem))
+            mask_path = os.path.join(
+                self.path, f"masks{downsample_suffix}", f"masks-{MASK_DILATION}{downsample_suffix}", mask_stem
+            )
+            if downsample_suffix and not os.path.exists(mask_path):
+                # Fall back to the full-resolution masks written by scripts/run_masking.sh;
+                # they are resized to the image resolution when loaded.
+                full_res = os.path.join(self.path, "masks", f"masks-{MASK_DILATION}", mask_stem)
+                if os.path.exists(full_res):
+                    mask_path = full_res
+            self.mask_paths.append(mask_path)
             
         self.camera_centers = np.array(cam_centers)
         _, diagonal = get_center_and_diag(self.camera_centers)
@@ -666,11 +703,13 @@ class ColmapDataset(Dataset, BoundedMultiViewDataset, DatasetVisualization):
             "frame_idx": idx,
         }
 
-        # Only add mask to dictionary if it exists
-        if os.path.exists(mask_path := self.mask_paths[idx]):
-            mask = torch.from_numpy(
-                np.array(Image.open(mask_path).convert("L"))
-            ).reshape(1, actual_h, actual_w, 1)
+        # Capturer mask (255 = capturer). Training frames have one unless use_masks is False (see check_masks).
+        load_mask = self.use_masks or self.split != "train"
+        if load_mask and os.path.exists(mask_path := self.mask_paths[idx]):
+            mask_img = Image.open(mask_path).convert("L")
+            if mask_img.size != (actual_w, actual_h):
+                mask_img = mask_img.resize((actual_w, actual_h), Image.NEAREST)
+            mask = torch.from_numpy(np.array(mask_img)).reshape(1, actual_h, actual_w, 1)
             output_dict["mask"] = mask
 
         return output_dict
