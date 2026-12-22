@@ -127,6 +127,14 @@ below are only needed for a new capture.
 lens). Use fixed manual exposure and white balance. Scenes with little texture
 (e.g. empty rooms) can fail in COLMAP.
 
+**Frames.** The raw camera file holds one video per lens. We split it into the
+two fisheye videos with ffmpeg and extract their frames, e.g.
+`ffmpeg -i <lens_video> -vf fps=5 images/camera1/frame_%04d.png`. The stitched
+360° frames are exported with the camera's software, with direction lock,
+stabilization and chromatic-aberration correction turned off: the masks are
+mapped back to the fisheye frames with a fixed rotation, so the stitched frames
+must not be re-oriented.
+
 **Folder layout.** Put the frames in `data/<scene_name>/`, with the same file
 name for the same time step:
 

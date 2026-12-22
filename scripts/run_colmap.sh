@@ -56,4 +56,13 @@ mkdir -p "${DATAPATH}/sparse"
     --database_path "${DATAPATH}/database.db" \
     --output_path "${DATAPATH}/sparse"
 
+# COLMAP can return several models; training reads sparse/0, so keep the largest one there.
+LARGEST="$(dirname "$(ls -S "${DATAPATH}"/sparse/*/images.bin | head -n 1)")"
+if [ "$(basename "${LARGEST}")" != "0" ]; then
+    echo "COLMAP returned $(ls -d "${DATAPATH}"/sparse/*/ | wc -l) models; moving the largest ($(basename "${LARGEST}")) to sparse/0."
+    mv "${DATAPATH}/sparse/0" "${DATAPATH}/sparse/_swap"
+    mv "${LARGEST}" "${DATAPATH}/sparse/0"
+    mv "${DATAPATH}/sparse/_swap" "${LARGEST}"
+fi
+
 echo "Calibration saved in ${DATAPATH}/sparse/0/"
